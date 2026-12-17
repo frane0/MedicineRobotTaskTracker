@@ -1,0 +1,278 @@
+{
+  "source": "settings.json, 16 Aralik 2026; kalibrasyon icermez",
+  "schema": 3677814785,
+  "params": [
+    {
+      "key": "Kp",
+      "value": 14
+    },
+    {
+      "key": "Ki",
+      "value": 90
+    },
+    {
+      "key": "Kd",
+      "value": 0.3
+    },
+    {
+      "key": "INTEGRAL_LIMIT",
+      "value": 2.5
+    },
+    {
+      "key": "DRIFT_GAIN",
+      "value": 0.04
+    },
+    {
+      "key": "TRIM_GAIN",
+      "value": 0.5
+    },
+    {
+      "key": "TRIM_LOOPS",
+      "value": 2000
+    },
+    {
+      "key": "TRIM_LIMIT",
+      "value": 2
+    },
+    {
+      "key": "TRIM_PAUSE_LOOPS",
+      "value": 1000
+    },
+    {
+      "key": "TARGET_MAX",
+      "value": 2.5
+    },
+    {
+      "key": "TARGET_SMOOTH",
+      "value": 0.1
+    },
+    {
+      "key": "TARGET_RETURN_SMOOTH",
+      "value": 0.3
+    },
+    {
+      "key": "SPEED_MEMORY",
+      "value": 0.98
+    },
+    {
+      "key": "MAX_PWM",
+      "value": 200
+    },
+    {
+      "key": "SLEW_RATE",
+      "value": 35
+    },
+    {
+      "key": "OUT_FILTER",
+      "value": 0.65
+    },
+    {
+      "key": "LEFT_MIN_POS",
+      "value": 5
+    },
+    {
+      "key": "LEFT_MIN_NEG",
+      "value": 5
+    },
+    {
+      "key": "RIGHT_MIN_POS",
+      "value": 10
+    },
+    {
+      "key": "RIGHT_MIN_NEG",
+      "value": 16
+    },
+    {
+      "key": "invertLeftMotor",
+      "value": 0
+    },
+    {
+      "key": "invertRightMotor",
+      "value": 1
+    },
+    {
+      "key": "swapSides",
+      "value": 0
+    },
+    {
+      "key": "invertYaw",
+      "value": 0
+    },
+    {
+      "key": "DRIVE_MIN",
+      "value": 25
+    },
+    {
+      "key": "DRIVE_SPEED",
+      "value": 65
+    },
+    {
+      "key": "BACK_SCALE",
+      "value": 1
+    },
+    {
+      "key": "DRIVE_RAMP",
+      "value": 1
+    },
+    {
+      "key": "INVERT_DRIVE",
+      "value": 0
+    },
+    {
+      "key": "TURN_MAX_PWM",
+      "value": 60
+    },
+    {
+      "key": "TURN_RATE",
+      "value": 60
+    },
+    {
+      "key": "TURN_RAMP",
+      "value": 1.5
+    },
+    {
+      "key": "TURN_KP",
+      "value": 3
+    },
+    {
+      "key": "TURN_KD",
+      "value": 0.2
+    },
+    {
+      "key": "TURN_FF",
+      "value": 25
+    },
+    {
+      "key": "INVERT_TURN",
+      "value": 0
+    },
+    {
+      "key": "TURN_SETTLE_LOOPS",
+      "value": 160
+    },
+    {
+      "key": "YAW_ACTIVE_LIMIT",
+      "value": 40
+    },
+    {
+      "key": "YAW_IDLE_LIMIT",
+      "value": 15
+    },
+    {
+      "key": "WRONG_WAY_PWM",
+      "value": 20
+    },
+    {
+      "key": "WRONG_WAY_RATE",
+      "value": 40
+    },
+    {
+      "key": "WRONG_WAY_LOOPS",
+      "value": 60
+    },
+    {
+      "key": "TURN_FAULT_LOOPS",
+      "value": 400
+    },
+    {
+      "key": "ANGLE_FILTER",
+      "value": 0.995
+    },
+    {
+      "key": "CONTROL_PERIOD_US",
+      "value": 5000
+    },
+    {
+      "key": "I2C_CLOCK_HZ",
+      "value": 400000
+    },
+    {
+      "key": "I2C_TIMEOUT_MS",
+      "value": 50
+    },
+    {
+      "key": "MPU_DLPF",
+      "value": 3
+    },
+    {
+      "key": "CALIBRATION_SAMPLES",
+      "value": 1000
+    },
+    {
+      "key": "CALIBRATION_INTERVAL_MS",
+      "value": 5
+    },
+    {
+      "key": "PWM_FREQ",
+      "value": 20000
+    },
+    {
+      "key": "WEB_TIMEOUT",
+      "value": 400
+    },
+    {
+      "key": "TELEMETRY_MS",
+      "value": 100
+    },
+    {
+      "key": "BALANCE_ZONE",
+      "value": 0.1
+    },
+    {
+      "key": "BALANCE_RATE_ZONE",
+      "value": 2
+    },
+    {
+      "key": "BALANCE_HOLD",
+      "value": 12
+    },
+    {
+      "key": "QUIET_I_DECAY",
+      "value": 0.95
+    },
+    {
+      "key": "ACTIVATION_ANGLE",
+      "value": 3
+    },
+    {
+      "key": "STOP_ANGLE",
+      "value": 45
+    },
+    {
+      "key": "MOTOR_TEST_PWM",
+      "value": 70
+    },
+    {
+      "key": "MOTOR_TEST_MS",
+      "value": 1500
+    },
+    {
+      "key": "DB_ENABLE",
+      "value": 1
+    },
+    {
+      "key": "DB_LEFT_POS",
+      "value": 25
+    },
+    {
+      "key": "DB_LEFT_NEG",
+      "value": 25
+    },
+    {
+      "key": "DB_RIGHT_POS",
+      "value": 25
+    },
+    {
+      "key": "DB_RIGHT_NEG",
+      "value": 25
+    },
+    {
+      "key": "DB_GATE_ON",
+      "value": 3
+    },
+    {
+      "key": "DB_GATE_OFF",
+      "value": 1
+    }
+  ]
+}
