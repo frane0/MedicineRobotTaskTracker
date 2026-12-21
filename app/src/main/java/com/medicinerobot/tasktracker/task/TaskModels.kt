@@ -58,6 +58,10 @@ data class MovementAnalysis(
     val loadSecure: Boolean?,
     val displacementMeters: Float,
     val measured: Boolean,
+    val lastXMeters: Float? = null,
+    val lastYMeters: Float? = null,
+    val dockedVisually: Boolean? = null,
+    val robotTagSeen: Boolean = false,
 )
 
 data class TaskMetrics(
@@ -72,11 +76,16 @@ data class TaskMetrics(
     val charging: Boolean?,
     val outcome: Outcome,
     val details: String,
+    val lastXMeters: Float? = null,
+    val lastYMeters: Float? = null,
+    val dockedVisually: Boolean? = null,
+    val loadSecure: Boolean? = null,
+    val robotTagSeen: Boolean = false,
 )
 
 /** Yazıldıktan sonra geçti diye değiştirilmeyen görev kaydı. */
 data class TaskResult(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val taskType: TaskType,
     val startedAtMillis: Long,
     val endedAtMillis: Long,
@@ -92,4 +101,8 @@ data class TaskResult(
     val passed: Boolean,
     val outcome: Outcome,
     val details: String,
+    val lastXMeters: Float? = null,
+    val lastYMeters: Float? = null,
+    val dockedVisually: Boolean? = null,
+    val loadSecure: Boolean? = null,
 )

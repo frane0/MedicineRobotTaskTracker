@@ -34,7 +34,7 @@ gradlew :app:testDebugUnitTest
 | Gelişmiş ayarlar | PID ve diğer kontrol parametrelerini okuyup kaydetmek | `app/src/main/java/com/medicinerobot/tasktracker/ui/SettingsScreen.kt` |
 | Görev Takibi | Dört görev testi, kamera önizlemesi, sonuç kaydı | `task/`, `vision/`, `ui/TaskScreen.kt` |
 
-Sekme kabuğu `ui/RobotApp.kt` içindedir. Kontrol sekmesine dönünce basılı sürüş bırakılır. Görev sayacı sekme değişince durmaz; kamera yalnız Görev Takibi görünürken açıktır.
+Sekme kabuğu `ui/RobotApp.kt` içindedir. Kontrol sekmesine dönünce basılı sürüş bırakılır. Görev sayacı sekme değişince durmaz; kamera yalnız Görev Takibi görünürken açıktır. Görev seçiminde etiketlerin görüldüğü kontrol edilebilir.
 
 ## Eldiven için tel protokol
 
@@ -101,29 +101,36 @@ Cevap tek satır JSON’dur. Ayrıştırıcı `robot/RobotStatus.kt` içindedir.
 
 “Kutu düştü” yalnız kalır kararı yazar. “Testi bitir” erken keser. Koşul kendiliğinden oluşursa test kapanır.
 
-Sonuç `files/sonuclar/gorev_<bitiş>.json` dosyasına bir kez yazılır. `task/JsonResultStore.kt` aynı dosyayı yeniden yazmaz ve silmez. Kayıt uygulama içinden paylaşılarak dışarı alınır.
+Sonuç `files/sonuclar/gorev_<bitiş>.json` dosyasına bir kez yazılır. Video varsa `gorev_<başlangıç>.mp4` olarak yanına yazılır. `task/JsonResultStore.kt` aynı JSON dosyasını yeniden yazmaz ve silmez. Kayıt uygulama içinden paylaşılarak dışarı alınır.
 
-### Görüntü işleme nereye bağlanır
+### Görüntü işleme
 
-Kamera önizlemesi açıktır; kareler analizöre gider ama stub pikselleri okumaz.
+Kamera Görev Takibi sekmesinde, görev seçilirken ve test sırasında açıktır. `AprilTagVisionAnalyzer` tag36h11 etiketlerini okur. Kontrol ve Gelişmiş ayarlar sekmeleri bu işe karışmaz.
 
-Bağlama noktası `task/TaskViewModel.kt` içindeki şu satırdır:
+Telefon parkurun yan-üstüne sabitlenir: yerden yaklaşık 1,1–1,3 m, yola 1,3–1,6 m, aşağı doğru 30–40°. Etiketler mat kâğıda basılır; ölçü siyah çerçevenin dış kenarıdır.
 
-```kotlin
-val analyzer: VisionAnalyzer = StubVisionAnalyzer()
-```
+| ID | Yer | Boyut |
+| --- | --- | --- |
+| 1 | Robot üst plakası, pil streçinin dışında. Üst kenar robotun önüne bakar. | 5 cm |
+| 10–13 | Zemin, yol boyunca | 10 cm |
+| 20 | Şarj istasyonu | 5 cm |
+| 30 | İlaç kutusu üstü | 2,5 cm |
 
-Yeni sınıf `vision/VisionAnalyzer` arayüzünü uygular ve bu satırda stub’ın yerine konur. `analyze` çağrısı kamera iş parçacığındadır. `VisionFrame.image` yalnız bu çağrı boyunca geçerlidir; kare saklanmaz, çağrı bitince kapatılır.
+Zemin etiketi görülürse ölçek homografi ile kurulur. Yoksa robot etiketinin bilinen boyutu yedek olur. Robot etiketi yoksa kare ölçülmez. Denge salınımı 2 cm altında mesafeye eklenmez.
+
+`analyze` çağrısı kamera iş parçacığındadır. `VisionFrame.image` yalnız bu çağrı boyunca geçerlidir; kare saklanmaz, çağrı bitince kapatılır.
 
 `MovementAnalysis` sözleşmesi:
 
-- `measured = false` ise o karenin yer değiştirmesi mesafeye eklenmez. Stub böyle döner.
+- `measured = false` ise o karenin yer değiştirmesi mesafeye eklenmez.
 - `measured = true` iken `displacementMeters` o karenin metre cinsinden yer değiştirmesidir, toplam yol değil.
 - `movement` durunca `STATIC` olmalıdır; yönlendirme geçişi bunu bekler.
 - `direction` ileri, geri, sol veya sağ olabilir.
 - `loadSecure = false` kutunun düştüğünü bildirir ve görevi kalır yapar. `null`, görülmedi demektir.
+- `lastXMeters` / `lastYMeters` robot etiketinin zemin düzlemindeki son konumudur.
+- `dockedVisually` robotun istasyon etiketine 30 cm içinde olup olmadığıdır. Şarj geçişi yine `chg` ister.
 
-Sahte hız eklemeyin. Mesafe yalnız bu yer değiştirmeden birikir.
+Sahte hız eklemeyin. Mesafe yalnız bu yer değiştirmeden birikir. Cihaz önizleme, analiz ve videoyu birlikte bağlayamazsa ölçüm sürer, kayıt ekranında video yokluğu yazılır.
 
 ## Paketler
 
@@ -132,7 +139,7 @@ app/src/main/java/com/medicinerobot/tasktracker/
   MainActivity.kt          izin ve iki ViewModel
   robot/                   Wi-Fi, WebSocket, protokol, sürüş, ayarlar
   task/                    görev kararı, kayıt, TaskViewModel
-  vision/                  VisionAnalyzer ve stub
+  vision/                  AprilTag tespit, sahne takibi, analizör
   ui/                      Kontrol, Ayarlar, Görev ekranları, kamera önizlemesi
 medicine_robot_kodlar/     ESP32 firmware anlık kopyası
 ```
@@ -143,6 +150,6 @@ medicine_robot_kodlar/     ESP32 firmware anlık kopyası
 
 - `ControlScreen.kt` ve `SettingsScreen.kt` içindeki sürüş, kalibrasyon ve ayar akışını değiştirme.
 - Protokol metinlerini (`k,...`, `a`, `x`, durum alan adları) çok gerekli değilse değiştirme. Değiştirirsen de firmware ile birlikte değiştir ve kullanıcıya robotta çalışan yazılımın değiştirilmesi gerektiğini söyle.
-- Görüntü işleme için yeni bir ekran açma. `VisionAnalyzer` uygulayıp `TaskViewModel` içindeki örneği değiştir.
+- Görüntü işleme için yeni bir ekran açma. Analizör `TaskViewModel` üzerinden bağlı kalır.
 - Görev sonucunu güncelleyen veya silen bir API ekleme.
 - `bat` / `chg` gelmeden şarj görevini geçirme.

@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +62,9 @@ fun TaskScreen(state: TaskUiState, viewModel: TaskViewModel) {
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (state.phase != TaskPhase.RESULT) {
+            TaskCameraSection(state, viewModel)
+        }
         when (state.phase) {
             TaskPhase.SELECT -> SelectContent(state, now, viewModel)
             TaskPhase.RUNNING -> RunningContent(state, viewModel)
@@ -70,9 +74,62 @@ fun TaskScreen(state: TaskUiState, viewModel: TaskViewModel) {
 }
 
 @Composable
+private fun TaskCameraSection(state: TaskUiState, viewModel: TaskViewModel) {
+    val context = LocalContext.current
+    var cameraGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        cameraGranted = granted
+    }
+    LaunchedEffect(cameraGranted) {
+        if (!cameraGranted) launcher.launch(Manifest.permission.CAMERA)
+    }
+    Text(
+        text = "Telefonu parkurun yan-üstüne sabitleyin. Robot etiketi ID 1, zemin 10–13, istasyon 20, kutu 30.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (cameraGranted) {
+        TaskCameraPreview(
+            analyzer = viewModel.analyzer,
+            onAnalysis = viewModel::onVision,
+            recording = state.recording,
+            outputFile = state.recordingFile,
+            onVideoFinalized = viewModel::onVideoFinalized,
+            onVideoUnavailable = viewModel::onVideoUnavailable,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(220.dp)
+                .clip(RoundedCornerShape(16.dp)),
+        )
+        val vision = state.vision
+        Text(
+            text = when {
+                vision?.robotTagSeen == true -> "Robot etiketi görüldü"
+                vision != null -> "Robot etiketi aranıyor"
+                else -> "Kamera açık; etiket bekleniyor"
+            },
+            style = MaterialTheme.typography.bodySmall,
+        )
+    } else {
+        Text("Kamera izni olmadan hareket izlenemez.")
+        TextButton(
+            onClick = { launcher.launch(Manifest.permission.CAMERA) },
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Text("Kamera iznini ver")
+        }
+    }
+}
+
+@Composable
 private fun SelectContent(state: TaskUiState, now: Long, viewModel: TaskViewModel) {
     LinkCard(state, now)
-    Text("Test edilecek görevi seçin. Kamera kaydı sonuç dosyasına yazılmaz; karar zaman damgalı JSON olarak saklanır.")
+    Text("Test edilecek görevi seçin. Sonuç zaman damgalı JSON olarak saklanır; video varsa aynı kayda eklenir.")
     TaskType.entries.forEach { task ->
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
@@ -100,49 +157,12 @@ private fun SelectContent(state: TaskUiState, now: Long, viewModel: TaskViewMode
 
 @Composable
 private fun RunningContent(state: TaskUiState, viewModel: TaskViewModel) {
-    val context = LocalContext.current
-    var cameraGranted by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                PackageManager.PERMISSION_GRANTED,
-        )
-    }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        cameraGranted = granted
-    }
-    LaunchedEffect(cameraGranted) {
-        if (!cameraGranted) launcher.launch(Manifest.permission.CAMERA)
-    }
-
     val task = state.task
     Text(
         text = task?.title() ?: "Görev",
         style = MaterialTheme.typography.titleLarge,
         modifier = Modifier.semantics { heading() },
     )
-    Text(
-        text = "Görüntü işleme henüz bağlı değil. Önizleme açık; mesafe ve yön ölçülmüyor.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    if (cameraGranted) {
-        TaskCameraPreview(
-            analyzer = viewModel.analyzer,
-            onAnalysis = viewModel::onVision,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(220.dp)
-                .clip(RoundedCornerShape(16.dp)),
-        )
-    } else {
-        Text("Kamera izni olmadan hareket izlenemez.")
-        TextButton(
-            onClick = { launcher.launch(Manifest.permission.CAMERA) },
-            modifier = Modifier.heightIn(min = 48.dp),
-        ) {
-            Text("Kamera iznini ver")
-        }
-    }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -154,8 +174,12 @@ private fun RunningContent(state: TaskUiState, viewModel: TaskViewModel) {
             MetricRow("Eğim", formatTilt(metrics?.tiltDegrees ?: state.tiltDegrees))
             MetricRow("Hareket", (state.vision?.movement ?: metrics?.movement ?: Movement.UNMEASURED).label())
             MetricRow("Yön", (state.vision?.direction ?: metrics?.direction).label())
+            MetricRow("Konum", formatPosition(metrics?.lastXMeters ?: state.vision?.lastXMeters, metrics?.lastYMeters ?: state.vision?.lastYMeters))
+            MetricRow("Kutu", formatLoad(metrics?.loadSecure ?: state.vision?.loadSecure))
+            MetricRow("İstasyon", formatDock(metrics?.dockedVisually ?: state.vision?.dockedVisually))
             MetricRow("Şarj", formatCharging(metrics?.charging ?: state.charging))
             MetricRow("Pil", formatBattery(metrics?.batteryPercent ?: state.batteryPercent))
+            MetricRow("Kayıt", if (state.recording) "video kaydı açık" else "video kapalı")
             Text(metrics?.details ?: "Görev sürüyor")
         }
     }
@@ -195,9 +219,19 @@ private fun ResultContent(state: TaskUiState, viewModel: TaskViewModel) {
             MetricRow("Eğim alt", formatTilt(result.tiltMinDegrees))
             MetricRow("Eğim üst", formatTilt(result.tiltMaxDegrees))
             MetricRow("Yön", result.direction.label())
+            MetricRow("Son konum", formatPosition(result.lastXMeters, result.lastYMeters))
+            MetricRow("Kutu", formatLoad(result.loadSecure))
+            MetricRow("İstasyon", formatDock(result.dockedVisually))
             MetricRow("Pil", formatBattery(result.batteryEndPercent))
             MetricRow("Şarj görüldü", if (result.chargingSeen) "evet" else "hayır")
         }
+    }
+    state.videoNote?.let { note ->
+        Text(
+            text = note,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
     state.savedPath?.let { path ->
         Text(
@@ -206,11 +240,12 @@ private fun ResultContent(state: TaskUiState, viewModel: TaskViewModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         val context = LocalContext.current
+        val video = state.videoPath?.let(::File)?.takeIf { it.exists() }
         OutlinedButton(
-            onClick = { shareResult(context, File(path)) },
+            onClick = { shareResult(context, File(path), video) },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
-            Text("Kaydı paylaş")
+            Text(if (video != null) "Kaydı ve videoyu paylaş" else "Kaydı paylaş")
         }
     }
     Button(
@@ -264,10 +299,10 @@ private fun RecordCard(saved: SavedResult) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             OutlinedButton(
-                onClick = { shareResult(context, saved.file) },
+                onClick = { shareResult(context, saved.file, saved.video) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
-                Text("Paylaş")
+                Text(if (saved.video != null) "Kaydı ve videoyu paylaş" else "Paylaş")
             }
         }
     }
@@ -348,6 +383,21 @@ private fun formatCharging(charging: Boolean?): String = when (charging) {
     null -> "bilinmiyor"
 }
 
+private fun formatPosition(x: Float?, y: Float?): String =
+    if (x == null || y == null) "—" else "${fmt(x.toDouble(), 2)}, ${fmt(y.toDouble(), 2)} m"
+
+private fun formatLoad(secure: Boolean?): String = when (secure) {
+    true -> "kutuda"
+    false -> "düştü"
+    null -> "görülmedi"
+}
+
+private fun formatDock(docked: Boolean?): String = when (docked) {
+    true -> "istasyona yakın"
+    false -> "istasyonda değil"
+    null -> "görülmedi"
+}
+
 private fun formatAge(ageMillis: Long?, connected: Boolean): String = when {
     !connected -> "bağlantı yok"
     ageMillis == null -> "örnek yok"
@@ -360,12 +410,25 @@ private fun formatStamp(millis: Long): String {
     return format.format(Date(millis))
 }
 
-private fun shareResult(context: Context, file: File) {
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.results", file)
-    val send = Intent(Intent.ACTION_SEND).apply {
-        type = "application/json"
-        putExtra(Intent.EXTRA_STREAM, uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+private fun shareResult(context: Context, file: File, video: File?) {
+    val jsonUri = FileProvider.getUriForFile(context, "${context.packageName}.results", file)
+    val uris = ArrayList<Uri>()
+    uris.add(jsonUri)
+    if (video != null && video.exists()) {
+        uris.add(FileProvider.getUriForFile(context, "${context.packageName}.results", video))
+    }
+    val send = if (uris.size == 1) {
+        Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_STREAM, jsonUri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    } else {
+        Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "*/*"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
     }
     context.startActivity(Intent.createChooser(send, "Görev kaydını paylaş"))
 }

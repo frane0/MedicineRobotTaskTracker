@@ -5,6 +5,14 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.FileOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,23 +35,31 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.medicinerobot.tasktracker.task.MovementAnalysis
 import com.medicinerobot.tasktracker.vision.VisionAnalyzer
 import com.medicinerobot.tasktracker.vision.VisionFrame
+import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Telefon kamerasını önizleme ve analiz kullanımına bağlar.
+ * Telefon kamerasını önizleme, analiz ve isteğe bağlı video kaydına bağlar.
  * Analiz kamera iş parçacığında biter; arayüz güncellemesi ana iş parçacığına taşınır.
- * Analizör kareyi saklamamalıdır.
+ * Analizör kareyi saklamamalıdır. Ses kaydı yoktur.
  */
 @Composable
 fun TaskCameraPreview(
     analyzer: VisionAnalyzer,
     onAnalysis: (MovementAnalysis) -> Unit,
+    recording: Boolean,
+    outputFile: File?,
+    onVideoFinalized: (File?) -> Unit,
+    onVideoUnavailable: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentAnalyzer by rememberUpdatedState(analyzer)
     val currentOnAnalysis by rememberUpdatedState(onAnalysis)
+    val currentOnVideoFinalized by rememberUpdatedState(onVideoFinalized)
+    val currentOnVideoUnavailable by rememberUpdatedState(onVideoUnavailable)
     val previewView = remember {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
@@ -50,6 +67,20 @@ fun TaskCameraPreview(
     }
     val executor = remember { Executors.newSingleThreadExecutor() }
     var cameraError by remember { mutableStateOf<String?>(null) }
+    val recorder = remember {
+        Recorder.Builder()
+            .setQualitySelector(
+                QualitySelector.fromOrderedList(
+                    listOf(Quality.HD, Quality.SD),
+                    FallbackStrategy.lowerQualityOrHigherThan(Quality.SD),
+                ),
+            )
+            .build()
+    }
+    val videoCapture = remember { VideoCapture.withOutput(recorder) }
+    val activeRecording = remember { AtomicReference<Recording?>(null) }
+    var videoBound by remember { mutableStateOf(false) }
+    var cameraBound by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
@@ -86,25 +117,73 @@ fun TaskCameraPreview(
             }
             try {
                 provider.unbindAll()
-                provider.bindToLifecycle(
-                    lifecycleOwner,
-                    CameraSelector.DEFAULT_BACK_CAMERA,
-                    preview,
-                    analysis,
-                )
+                try {
+                    provider.bindToLifecycle(
+                        lifecycleOwner,
+                        CameraSelector.DEFAULT_BACK_CAMERA,
+                        preview,
+                        analysis,
+                        videoCapture,
+                    )
+                    videoBound = true
+                } catch (error: Exception) {
+                    Log.w(TAG, "Video ile birlikte bağlanamadı, önizleme ve analiz kullanılacak", error)
+                    provider.unbindAll()
+                    provider.bindToLifecycle(
+                        lifecycleOwner,
+                        CameraSelector.DEFAULT_BACK_CAMERA,
+                        preview,
+                        analysis,
+                    )
+                    videoBound = false
+                    currentOnVideoUnavailable("Bu cihazda video kaydı kamera ile birlikte açılamadı")
+                }
                 cameraError = null
+                cameraBound = true
             } catch (error: Exception) {
                 Log.e(TAG, "Kamera bağlanamadı", error)
                 cameraError = "Kamera açılamadı"
+                cameraBound = false
             }
         }, mainExecutor)
         onDispose {
+            runCatching { activeRecording.getAndSet(null)?.stop() }
             runCatching {
                 if (cameraProviderFuture.isDone) {
                     cameraProviderFuture.get().unbindAll()
                 }
             }
             executor.shutdown()
+        }
+    }
+
+    LaunchedEffect(recording, outputFile, cameraBound, videoBound) {
+        if (!cameraBound) return@LaunchedEffect
+        if (recording && outputFile != null) {
+            if (!videoBound) {
+                currentOnVideoUnavailable("Bu cihazda video kaydı kamera ile birlikte açılamadı")
+                return@LaunchedEffect
+            }
+            if (activeRecording.get() != null) return@LaunchedEffect
+            outputFile.parentFile?.mkdirs()
+            val pending = recorder.prepareRecording(
+                context,
+                FileOutputOptions.Builder(outputFile).build(),
+            )
+            val started = pending.start(ContextCompat.getMainExecutor(context)) { event ->
+                if (event is VideoRecordEvent.Finalize) {
+                    activeRecording.set(null)
+                    if (event.hasError()) {
+                        Log.e(TAG, "Video kaydı hata ile bitti: ${event.error}")
+                        currentOnVideoFinalized(null)
+                    } else {
+                        currentOnVideoFinalized(outputFile)
+                    }
+                }
+            }
+            activeRecording.set(started)
+        } else {
+            activeRecording.getAndSet(null)?.stop()
         }
     }
 

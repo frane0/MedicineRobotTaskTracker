@@ -5,7 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.medicinerobot.tasktracker.robot.RobotConnection
 import com.medicinerobot.tasktracker.robot.RobotStatus
-import com.medicinerobot.tasktracker.vision.StubVisionAnalyzer
+import com.medicinerobot.tasktracker.vision.AprilTagVisionAnalyzer
 import com.medicinerobot.tasktracker.vision.VisionAnalyzer
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 
 enum class TaskPhase {
     SELECT,
@@ -29,6 +30,10 @@ data class TaskUiState(
     val vision: MovementAnalysis? = null,
     val result: TaskResult? = null,
     val savedPath: String? = null,
+    val videoPath: String? = null,
+    val videoNote: String? = null,
+    val recording: Boolean = false,
+    val recordingFile: File? = null,
     val records: List<SavedResult> = emptyList(),
     val connected: Boolean = false,
     val tiltDegrees: Float? = null,
@@ -40,10 +45,10 @@ data class TaskUiState(
 class TaskViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
-     * Görüntü işleme bağlama noktası. Gerçek analizör bu satırda
-     * [StubVisionAnalyzer] yerine konur.
+     * Görüntü işleme bağlama noktası. AprilTag analizörü kamera karelerini okur.
      */
-    val analyzer: VisionAnalyzer = StubVisionAnalyzer()
+    private val tagAnalyzer = AprilTagVisionAnalyzer()
+    val analyzer: VisionAnalyzer = tagAnalyzer
 
     private val store = JsonResultStore.from(application)
     private val _uiState = MutableStateFlow(TaskUiState(records = store.loadAll()))
@@ -82,7 +87,9 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startTask(type: TaskType) {
         ticker?.cancel()
+        tagAnalyzer.reset()
         val now = System.currentTimeMillis()
+        val video = store.videoFile(now)
         evaluation = ActiveEvaluation(type, now)
         _uiState.update {
             it.copy(
@@ -92,6 +99,10 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
                 vision = null,
                 result = null,
                 savedPath = null,
+                videoPath = null,
+                videoNote = null,
+                recording = true,
+                recordingFile = video,
             )
         }
         ticker = viewModelScope.launch {
@@ -120,7 +131,27 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         finish(System.currentTimeMillis(), userStopped = false)
     }
 
+    fun onVideoFinalized(file: File?) {
+        val path = file?.takeIf { it.exists() && it.length() > 0L }?.absolutePath
+        _uiState.update {
+            it.copy(
+                videoPath = path ?: it.videoPath,
+                videoNote = if (path == null && it.videoNote == null) {
+                    "Video kaydı yazılamadı"
+                } else {
+                    it.videoNote
+                },
+                records = store.loadAll(),
+            )
+        }
+    }
+
+    fun onVideoUnavailable(reason: String) {
+        _uiState.update { it.copy(videoNote = reason, recording = false) }
+    }
+
     fun newTest() {
+        tagAnalyzer.reset()
         _uiState.update {
             it.copy(
                 phase = TaskPhase.SELECT,
@@ -129,6 +160,10 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
                 vision = null,
                 result = null,
                 savedPath = null,
+                videoPath = null,
+                videoNote = null,
+                recording = false,
+                recordingFile = null,
             )
         }
     }
@@ -150,6 +185,7 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
                 savedPath = file.absolutePath,
                 records = store.loadAll(),
                 metrics = null,
+                recording = false,
             )
         }
         ticker?.cancel()
