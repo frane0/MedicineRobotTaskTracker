@@ -209,9 +209,11 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     fun onHostStopped() {
         hostResumed = false
         stopHeartbeat()
+        val wasDriving = held.value.isNotEmpty()
         held.value = emptySet()
         _uiState.update { it.copy(heldDirections = emptySet()) }
-        client?.send(RobotProtocol.drive(0, 0))
+        // Yalnız telefon sürüyorsa durdur; eldivenin sürüşünü kesme.
+        if (wasDriving) client?.send(RobotProtocol.drive(0, 0))
     }
 
     fun onHostResumed() {
@@ -281,7 +283,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         heartbeatJob = viewModelScope.launch {
             while (isActive) {
                 val (drive, turn) = driveCommand()
-                client?.send(RobotProtocol.drive(drive, turn))
+                client?.send(RobotProtocol.heartbeat(drive, turn, directionHeld = held.value.isNotEmpty()))
                 val telemetry = _uiState.value.status?.telemetryMs?.takeIf { it > 0 } ?: 100
                 delay(minOf(100, telemetry).toLong())
             }

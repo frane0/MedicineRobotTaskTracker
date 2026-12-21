@@ -6,7 +6,7 @@ Firmware bu depoda `medicine_robot_kodlar/` altındadır. Kalibrasyon ve ilk yü
 
 ## Şu anki sorumluluk bölümü
 
-Telefon hâlâ robotu sürer. Eldiven sonraki aşamada sürüşün yerini alacak. O aşamaya kadar Kontrol ve Gelişmiş ayarlar sekmelerinin davranışı değiştirilmez: yön pedi, klavye, kalp atışı, kalibrasyon ve ayar kaydı olduğu gibi kalır.
+Robotu hem telefon hem eldiven sürebilir. Eldiven (ESP-WROOM-32) robotun ağına katılır ve telefonla aynı WebSocket kanalından `k` komutu gönderir. Telefonun kalp atışı yalnız yön pedi veya klavyede bir yön basılıyken `k` gönderir; boştayken `s` ile yalnız durum ister. Böylece telefon bağlıyken eldivenin komutu silinmez. Yön pedi, klavye, kalibrasyon ve ayar kaydının davranışı değişmedi.
 
 Görev Takibi sekmesi sürüş komutu göndermez. Yalnızca mevcut bağlantının telemetrisini okur, kamerayı açar ve geçti/kaldı kaydı üretir.
 
@@ -46,7 +46,7 @@ Robot ESP32 üzerinde bir erişim noktasıdır. Aynı protokol tarayıcı arayü
 - Ayarlar: `http://192.168.4.1/api/settings`
 - Erişim noktası en fazla 2 istemci kabul eder.
 
-İstemci metin gönderir. Her metne robot, o anki durum JSON’u ile cevap verir. Ayrı bir yayın yoktur; telemetri, komutun cevabıdır. Uygulama bağlıyken yaklaşık her 100 ms’de bir komut tekrarlar. Bu hem sürüşü canlı tutar hem de durum akışını besler.
+İstemci metin gönderir. Her metne robot, o anki durum JSON’u ile cevap verir. Ayrı bir yayın yoktur; telemetri, komutun cevabıdır. Uygulama bağlıyken yaklaşık her 100 ms’de bir metin gönderir: yön basılıyken `k,...`, değilken `s`. Bu hem sürüşü canlı tutar hem de durum akışını besler.
 
 Sürüş komutu:
 
@@ -71,11 +71,16 @@ Diğer metin komutlar, web arayüzüyle aynıdır:
 | `s` | Durum anlık görüntüsü iste |
 | `t,0` `t,1` `t,2` | Motor testi |
 
-### Telefon bağlıyken eldiven aynı `k` kanalını kullanamaz
+### Telefon ve eldiven birlikte
 
-Uygulama öndeyken ve robota bağlıyken, pedde parmak olmasa bile yaklaşık her 100 ms’de `k,0,0` gönderir. Firmware tek bir `webDrive` / `webTurn` çifti tutar; son gelen `k` kazanır. Telefon bağlıyken eldivenin gönderdiği `k` bir kalp atışı sonra silinir.
+Firmware tek bir `webDrive` / `webTurn` çifti tutar; son gelen `k` kazanır.
 
-Eldiven sürüşü devralacağı zaman telefonun kalp atışındaki sürüş gönderimi kapatılmalıdır. Bu değişiklik yapılana kadar eldiven ve telefon aynı anda `k` göndermemelidir. Görev Takibi sekmesi bu kalp atışını durdurmaz.
+- **Telefon** yalnız bir yön basılıyken `k` gönderir. Yön bırakılınca bir kez `k,0,0` gönderir, sonra kalp atışı `s` olur. Uygulama arka plana geçerken `k,0,0` yalnız o anda bir yön basılıysa gönderilir.
+- **Eldiven** kalibrasyonu bitince her 100 ms’de `k` gönderir. El düzken `k,0,0` gönderir; bu, şartnamedeki “dur” komutudur. Kalibrasyon bitmeden yalnız `s` gönderir. Sensör okunamazsa `k,0,0` gönderir.
+- Eldiven bağlı ve kalibre iken telefonun yön pedi en fazla 100 ms etkili olur, çünkü eldivenin sonraki `k` komutu onu ezer. Sürüş için ikisinden birini kullanın.
+- Erişim noktası en fazla 2 istemci kabul eder. Telefon ve eldiven bağlıyken tarayıcı arayüzü bağlanamaz.
+
+Görev Takibi sekmesi kalp atışını durdurmaz; `s` cevabı da aynı durum JSON’unu taşıdığı için telemetri akmaya devam eder.
 
 ### Durum JSON’u
 
@@ -142,6 +147,7 @@ medicine_robot_kodlar/     ESP32 firmware anlık kopyası
 ## Ajanlar için kısa kurallar
 
 - `ControlScreen.kt` ve `SettingsScreen.kt` içindeki sürüş, kalibrasyon ve ayar akışını değiştirme.
+- Kalp atışında boştayken `k,0,0` gönderme; eldivenin sürüş komutunu siler. Karar `RobotProtocol.heartbeat` içindedir.
 - Protokol metinlerini (`k,...`, `a`, `x`, durum alan adları) çok gerekli değilse değiştirme. Değiştirirsen de firmware ile birlikte değiştir ve kullanıcıya robotta çalışan yazılımın değiştirilmesi gerektiğini söyle.
 - Görüntü işleme için yeni bir ekran açma. `VisionAnalyzer` uygulayıp `TaskViewModel` içindeki örneği değiştir.
 - Görev sonucunu güncelleyen veya silen bir API ekleme.

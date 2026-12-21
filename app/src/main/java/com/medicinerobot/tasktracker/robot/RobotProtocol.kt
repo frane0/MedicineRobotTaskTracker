@@ -29,6 +29,14 @@ object RobotProtocol {
     fun drive(drive: Int, turn: Int): String =
         "k,${drive.coerceIn(-100, 100)},${turn.coerceIn(-100, 100)}"
 
+    /**
+     * Kalp atışında gönderilecek metin. Yön basılıyken sürüş komutu, değilken yalnız durum
+     * isteği (`s`). Robot `s`'ye de durum JSON'u ile cevap verir ama sürüşü değiştirmez;
+     * böylece eldivenin `k` komutu telefonun `k,0,0`'ı tarafından silinmez.
+     */
+    fun heartbeat(drive: Int, turn: Int, directionHeld: Boolean): String =
+        if (directionHeld) drive(drive, turn) else CMD_STATUS_SNAPSHOT
+
     /** POST gövdesi: schema,revision, ardından tüm değerler sırayla. */
     fun settingsBody(settings: RobotSettings, draft: Map<String, String>): String =
         buildString {

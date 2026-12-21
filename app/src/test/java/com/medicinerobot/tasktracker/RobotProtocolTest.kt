@@ -85,6 +85,14 @@ class RobotProtocolTest {
     }
 
     @Test
+    fun heartbeatSendsDriveOnlyWhileDirectionHeld() {
+        assertEquals("k,60,0", RobotProtocol.heartbeat(60, 0, directionHeld = true))
+        assertEquals("k,0,0", RobotProtocol.heartbeat(0, 0, directionHeld = true))
+        assertEquals("s", RobotProtocol.heartbeat(0, 0, directionHeld = false))
+        assertEquals("s", RobotProtocol.heartbeat(60, -60, directionHeld = false))
+    }
+
+    @Test
     fun formatValueAvoidsScientificNotation() {
         assertEquals("200", RobotProtocol.formatValue(200.0))
         assertEquals("0.0001", RobotProtocol.formatValue(0.0001))
