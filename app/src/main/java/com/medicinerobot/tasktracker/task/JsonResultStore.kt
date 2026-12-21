@@ -7,6 +7,7 @@ import java.io.File
 data class SavedResult(
     val file: File,
     val result: TaskResult,
+    val video: File? = null,
 )
 
 /**
@@ -25,6 +26,16 @@ class JsonResultStore(
         return file
     }
 
+    fun videoFile(startedAtMillis: Long): File {
+        directory.mkdirs()
+        return File(directory, "gorev_$startedAtMillis.mp4")
+    }
+
+    fun videoFor(result: TaskResult): File? {
+        val file = videoFile(result.startedAtMillis)
+        return file.takeIf { it.exists() && it.length() > 0L }
+    }
+
     /** En yeni kayıt önce olacak şekilde sonuçları okur; bozuk dosyaları atlar. */
     fun loadAll(): List<SavedResult> {
         val files = directory.listFiles { candidate ->
@@ -34,7 +45,7 @@ class JsonResultStore(
             .sortedWith(compareByDescending { it.lastModified() })
             .mapNotNull { file ->
                 val result = runCatching { parseTaskResult(file.readText()) }.getOrNull() ?: return@mapNotNull null
-                SavedResult(file, result)
+                SavedResult(file, result, videoFor(result))
             }
     }
 
@@ -63,6 +74,10 @@ fun TaskResult.toJson(): String {
     json.put("passed", passed)
     json.put("outcome", outcome.name)
     json.put("details", details)
+    json.putNullable("lastXMeters", lastXMeters)
+    json.putNullable("lastYMeters", lastYMeters)
+    json.putNullable("dockedVisually", dockedVisually)
+    json.putNullable("loadSecure", loadSecure)
     return json.toString(2)
 }
 
@@ -85,6 +100,10 @@ fun parseTaskResult(text: String): TaskResult? = try {
         passed = json.optBoolean("passed"),
         outcome = Outcome.valueOf(json.getString("outcome")),
         details = json.optString("details"),
+        lastXMeters = json.nullableFloat("lastXMeters"),
+        lastYMeters = json.nullableFloat("lastYMeters"),
+        dockedVisually = json.nullableBoolean("dockedVisually"),
+        loadSecure = json.nullableBoolean("loadSecure"),
     )
 } catch (_: Exception) {
     null
@@ -102,3 +121,6 @@ private fun JSONObject.nullableFloat(key: String): Float? =
 
 private fun JSONObject.nullableString(key: String): String? =
     if (!has(key) || isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
+
+private fun JSONObject.nullableBoolean(key: String): Boolean? =
+    if (!has(key) || isNull(key)) null else optBoolean(key)

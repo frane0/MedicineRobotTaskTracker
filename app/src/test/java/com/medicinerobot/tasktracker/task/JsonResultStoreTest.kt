@@ -44,6 +44,47 @@ class JsonResultStoreTest {
         assertEquals(TaskType.CHARGING, loaded.taskType)
     }
 
+    @Test
+    fun save_roundTripsVisionFields() {
+        val directory = Files.createTempDirectory("sonuclar").toFile()
+        val store = JsonResultStore(directory)
+        store.save(
+            result(details = "konum").copy(
+                lastXMeters = 0.42f,
+                lastYMeters = 0.18f,
+                dockedVisually = true,
+                loadSecure = true,
+            ),
+        )
+        val loaded = store.loadAll().single().result
+        assertEquals(0.42f, loaded.lastXMeters ?: -1f, 0.001f)
+        assertEquals(0.18f, loaded.lastYMeters ?: -1f, 0.001f)
+        assertEquals(true, loaded.dockedVisually)
+        assertEquals(true, loaded.loadSecure)
+    }
+
+    @Test
+    fun parse_acceptsLegacySchemaWithoutVisionFields() {
+        val legacy = """
+            {
+              "schemaVersion": 1,
+              "taskType": "CHARGING",
+              "startedAtMillis": 1,
+              "endedAtMillis": 2,
+              "durationMillis": 1,
+              "distanceMeters": 0.0,
+              "chargingSeen": false,
+              "passed": false,
+              "outcome": "FAIL_CHARGE",
+              "details": "eski"
+            }
+        """.trimIndent()
+        val parsed = parseTaskResult(legacy)
+        assertEquals("eski", parsed?.details)
+        assertEquals(null, parsed?.lastXMeters)
+        assertEquals(null, parsed?.dockedVisually)
+    }
+
     private fun result(details: String) = TaskResult(
         taskType = TaskType.CHARGING,
         startedAtMillis = 1L,

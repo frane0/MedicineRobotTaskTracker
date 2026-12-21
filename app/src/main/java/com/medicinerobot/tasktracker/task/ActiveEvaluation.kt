@@ -33,6 +33,11 @@ class ActiveEvaluation(
     private var phase = Phase.BALANCE
     private var dockStartedAt: Long? = null
     private var lastOutcome = Outcome.IN_PROGRESS
+    private var lastXMeters: Float? = null
+    private var lastYMeters: Float? = null
+    private var dockedVisually: Boolean? = null
+    private var loadSecure: Boolean? = null
+    private var robotTagSeen = false
 
     var isComplete: Boolean = false
         private set
@@ -63,6 +68,11 @@ class ActiveEvaluation(
     @Synchronized
     fun onVision(sample: MovementAnalysis) {
         if (sample.loadSecure == false) loadDropped = true
+        sample.loadSecure?.let { loadSecure = it }
+        sample.dockedVisually?.let { dockedVisually = it }
+        robotTagSeen = sample.robotTagSeen
+        sample.lastXMeters?.let { lastXMeters = it }
+        sample.lastYMeters?.let { lastYMeters = it }
         if (!sample.measured) return
         everMeasured = true
         movement = sample.movement
@@ -119,6 +129,10 @@ class ActiveEvaluation(
             passed = outcome == Outcome.PASS,
             outcome = outcome,
             details = details(outcome),
+            lastXMeters = lastXMeters,
+            lastYMeters = lastYMeters,
+            dockedVisually = dockedVisually,
+            loadSecure = if (loadDropped) false else loadSecure,
         )
     }
 
@@ -235,6 +249,11 @@ class ActiveEvaluation(
             charging = charging,
             outcome = outcome,
             details = details(outcome),
+            lastXMeters = lastXMeters,
+            lastYMeters = lastYMeters,
+            dockedVisually = dockedVisually,
+            loadSecure = if (loadDropped) false else loadSecure,
+            robotTagSeen = robotTagSeen,
         )
     }
 
