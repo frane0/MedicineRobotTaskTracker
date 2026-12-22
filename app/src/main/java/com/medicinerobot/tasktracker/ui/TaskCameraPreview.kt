@@ -1,9 +1,16 @@
 package com.medicinerobot.tasktracker.ui
 
+import android.hardware.camera2.CaptureRequest
 import android.util.Log
+import android.util.Range
+import android.util.Size
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.FileOutputOptions
@@ -44,6 +51,7 @@ import java.util.concurrent.atomic.AtomicReference
  * Analiz kamera iş parçacığında biter; arayüz güncellemesi ana iş parçacığına taşınır.
  * Analizör kareyi saklamamalıdır. Ses kaydı yoktur.
  */
+@OptIn(ExperimentalCamera2Interop::class)
 @Composable
 fun TaskCameraPreview(
     analyzer: VisionAnalyzer,
@@ -91,13 +99,43 @@ fun TaskCameraPreview(
                 cameraError = "Kamera açılamadı"
                 return@addListener
             }
-            val preview = Preview.Builder().build().also { useCase ->
+            val analysisResolution = ResolutionSelector.Builder()
+                .setResolutionStrategy(
+                    ResolutionStrategy(
+                        Size(1920, 1080),
+                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                    ),
+                )
+                .build()
+            val previewBuilder = Preview.Builder()
+                .setResolutionSelector(analysisResolution)
+            Camera2Interop.Extender(previewBuilder)
+                .setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AF_MODE,
+                    CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO,
+                )
+                .setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
+                    Range(24, 30),
+                )
+            val preview = previewBuilder.build().also { useCase ->
                 useCase.surfaceProvider = previewView.surfaceProvider
             }
-            val analysis = ImageAnalysis.Builder()
+            val analysisBuilder = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
-                .build()
+                .setResolutionSelector(analysisResolution)
+            Camera2Interop.Extender(analysisBuilder)
+                .setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AF_MODE,
+                    CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO,
+                )
+                .setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
+                    Range(24, 30),
+                )
+            val analysis = analysisBuilder.build()
+            Log.i(TAG, "Analiz çözünürlüğü 1920x1080 hedefleniyor")
             analysis.setAnalyzer(executor) { image ->
                 try {
                     val frame = VisionFrame(

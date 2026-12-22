@@ -123,6 +123,8 @@ Telefon parkurun yan-üstüne sabitlenir: yerden yaklaşık 1,1–1,3 m, yola 1,
 
 Zemin etiketi görülürse ölçek homografi ile kurulur. Yoksa robot etiketinin bilinen boyutu yedek olur. Robot etiketi yoksa kare ölçülmez. Denge salınımı 2 cm altında mesafeye eklenmez.
 
+Analiz karesi 1920×1080 hedeflenir; önizlemede net görünen küçük etiket düşük çözünürlükte kaybolur. Dedektör küçük etiket için ayarlıdır. Titreme yüzünden birkaç kare kaybolan etiket kısa süre elde tutulur; bu sırada sahte yol eklenmez. Kutu etiketi uzun süre hiç görünmezse veya robottan uzaklaşırsa yük düşmüş sayılır.
+
 `analyze` çağrısı kamera iş parçacığındadır. `VisionFrame.image` yalnız bu çağrı boyunca geçerlidir; kare saklanmaz, çağrı bitince kapatılır.
 
 `MovementAnalysis` sözleşmesi:

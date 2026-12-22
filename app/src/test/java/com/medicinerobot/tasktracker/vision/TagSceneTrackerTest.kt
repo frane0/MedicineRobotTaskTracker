@@ -70,6 +70,37 @@ class TagSceneTrackerTest {
     }
 
     @Test
+    fun briefRobotLoss_keepsMeasurement() {
+        val tracker = TagSceneTracker(holdFrames = 3)
+        tracker.track(listOf(floorTag(), robotTag(cx = 200f, cy = 200f)))
+        val held = tracker.track(listOf(floorTag()))
+        assertTrue(held.measured)
+        assertTrue(held.robotTagSeen)
+        assertEquals(0f, held.displacementMeters, 0.0001f)
+    }
+
+    @Test
+    fun longRobotLoss_becomesUnmeasured() {
+        val tracker = TagSceneTracker(holdFrames = 2)
+        tracker.track(listOf(floorTag(), robotTag(cx = 200f, cy = 200f)))
+        tracker.track(listOf(floorTag()))
+        tracker.track(listOf(floorTag()))
+        val lost = tracker.track(listOf(floorTag()))
+        assertFalse(lost.measured)
+        assertFalse(lost.robotTagSeen)
+    }
+
+    @Test
+    fun briefBoxFlicker_doesNotDropLoad() {
+        val tracker = TagSceneTracker(holdFrames = 4, boxLostFrames = 6)
+        tracker.track(listOf(floorTag(), robotTag(cx = 200f, cy = 200f), boxTag(cx = 200f, cy = 200f)))
+        repeat(5) {
+            val sample = tracker.track(listOf(floorTag(), robotTag(cx = 200f, cy = 200f)))
+            assertEquals(true, sample.loadSecure)
+        }
+    }
+
+    @Test
     fun boxNeverSeen_leavesLoadUnknown() {
         val tracker = TagSceneTracker()
         val sample = tracker.track(listOf(floorTag(), robotTag(cx = 200f, cy = 200f)))

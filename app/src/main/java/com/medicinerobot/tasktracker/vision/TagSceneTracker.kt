@@ -14,7 +14,8 @@ class TagSceneTracker(
     private val boxNearMeters: Float = 0.18f,
     private val boxFarMeters: Float = 0.28f,
     private val dockMeters: Float = 0.30f,
-    private val boxLostFrames: Int = 8,
+    private val boxLostFrames: Int = 30,
+    private val holdFrames: Int = 15,
 ) {
     private var lastRobot: Point2? = null
     private var lastHeading: Point2? = null
@@ -22,6 +23,8 @@ class TagSceneTracker(
     private var boxSeen = false
     private var boxMissing = 0
     private var loadSecure: Boolean? = null
+    private val lastTags = mutableMapOf<Int, DetectedTag>()
+    private val missCount = mutableMapOf<Int, Int>()
 
     fun reset() {
         lastRobot = null
@@ -30,12 +33,15 @@ class TagSceneTracker(
         boxSeen = false
         boxMissing = 0
         loadSecure = null
+        lastTags.clear()
+        missCount.clear()
     }
 
     fun track(tags: List<DetectedTag>): MovementAnalysis {
-        val byId = tags.associateBy { it.id }
+        val held = withHold(tags)
+        val byId = held.associateBy { it.id }
         val robot = byId[TagIds.ROBOT]
-        val floor = tags.filter { TagIds.isFloor(it.id) }.minByOrNull { it.id }
+        val floor = held.filter { TagIds.isFloor(it.id) }.minByOrNull { it.id }
         val box = byId[TagIds.BOX]
         val station = byId[TagIds.STATION]
         val mapper = planeMapper(floor, robot)
@@ -119,6 +125,35 @@ class TagSceneTracker(
             robotWorld = robotWorld,
             docked = docked,
         )
+    }
+
+    /**
+     * Denge titremesinde bir iki kare kaybolan etiketi kısa süre elde tutar.
+     * Tutulan karede yer değiştirme uydurulmaz; köşeler son görülen yerde kalır.
+     */
+    private fun withHold(tags: List<DetectedTag>): List<DetectedTag> {
+        val seen = tags.associateBy { it.id }
+        val ids = (lastTags.keys + seen.keys).toSet()
+        val held = ArrayList<DetectedTag>(ids.size)
+        for (id in ids) {
+            val current = seen[id]
+            if (current != null) {
+                lastTags[id] = current
+                missCount[id] = 0
+                held.add(current)
+            } else {
+                val missed = (missCount[id] ?: 0) + 1
+                missCount[id] = missed
+                val previous = lastTags[id]
+                if (previous != null && missed <= holdFrames) {
+                    held.add(previous)
+                } else {
+                    lastTags.remove(id)
+                    missCount.remove(id)
+                }
+            }
+        }
+        return held
     }
 
     private fun updateLoad(
