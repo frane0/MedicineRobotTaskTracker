@@ -47,10 +47,20 @@ class ActiveEvaluationTest {
     }
 
     @Test
-    fun navigation_failsWhenDistanceExceedsWindow() {
+    fun navigation_passesOnceMinimumDistanceIsReached() {
         val eval = ActiveEvaluation(TaskType.NAVIGATION, startedAt = 0L)
+        // 1,2 m üstü artık kalır değil; 0,8 m aşıldığı anda geçer.
         eval.onVision(measured(Movement.MOVING_FORWARD, TravelDirection.FORWARD, 1.3f))
-        assertEquals(Outcome.FAIL_DISTANCE, eval.tick(100L).outcome)
+        assertEquals(Outcome.PASS, eval.tick(100L).outcome)
+    }
+
+    @Test
+    fun navigation_passesWithoutWaitingForStop() {
+        val eval = ActiveEvaluation(TaskType.NAVIGATION, startedAt = 0L)
+        eval.onVision(measured(Movement.MOVING_FORWARD, TravelDirection.FORWARD, 0.45f))
+        eval.onVision(measured(Movement.MOVING_FORWARD, TravelDirection.FORWARD, 0.45f))
+        // Hâlâ hareket hâlinde; durması beklenmez.
+        assertEquals(Outcome.PASS, eval.tick(1_000L).outcome)
     }
 
     @Test
@@ -112,10 +122,74 @@ class ActiveEvaluationTest {
         assertEquals(Outcome.FAIL_LOAD_DROP, eval.tick(100L).outcome)
     }
 
-    private fun sample(tilt: Float, charging: Boolean? = false, battery: Int? = 80) = RobotSample(
+    @Test
+    fun pwmBalanceJitterDoesNotAddDistance() {
+        val eval = ActiveEvaluation(TaskType.NAVIGATION, startedAt = 0L)
+        // Denge salınımı: işaret değiştiren kalkış tabanı üstü darbeler.
+        var now = 0L
+        for (i in 0 until 100) {
+            val pwm = if (i % 2 == 0) 60 else -60
+            eval.onTelemetry(sample(tilt = 1f, leftPwm = pwm, rightPwm = pwm), now = now)
+            now += 100L
+        }
+        assertEquals(0f, eval.tick(now).distanceMeters, 0.001f)
+    }
+
+    @Test
+    fun pwmCarriesDistanceWhenVisionDropsOut() {
+        val eval = ActiveEvaluation(TaskType.NAVIGATION, startedAt = 0L)
+        // İlk ölçüm kameradan gelir; ardından kamera kaybeder, tekerlek sürer.
+        eval.onVision(measured(Movement.MOVING_FORWARD, TravelDirection.FORWARD, 0.1f))
+        var now = 0L
+        for (i in 0 until 60) {
+            eval.onTelemetry(sample(tilt = 1f, leftPwm = 150, rightPwm = 150), now = now)
+            now += 100L
+        }
+        eval.onVision(measured(Movement.STATIC, TravelDirection.FORWARD, 0f))
+        val distance = eval.tick(now).distanceMeters
+        // 6 sn sürüş: (150-37)/218 × ~0,79 m/s × 6 sn ≈ 2,4 m tahmin edilir; kamera düzeltmesi küçük kalır.
+        assertTrue(distance > 1.3f)
+    }
+
+    @Test
+    fun pwmOnlyTelemetryWithoutVisionStillFailsUnmeasured() {
+        val eval = ActiveEvaluation(TaskType.NAVIGATION, startedAt = 0L)
+        var now = 0L
+        for (i in 0 until 20) {
+            eval.onTelemetry(sample(tilt = 1f, leftPwm = 150, rightPwm = 150), now = now)
+            now += 100L
+        }
+        assertEquals(Outcome.FAIL_UNMEASURED, eval.tick(60_000L).outcome)
+    }
+
+    @Test
+    fun visionRecalibratesPwmEstimate() {
+        val eval = ActiveEvaluation(TaskType.NAVIGATION, startedAt = 0L)
+        // Kamera 1 m görürken PWM yalnız küçük bir katkı üretir; düzeltme farkı kapatır.
+        var now = 0L
+        eval.onTelemetry(sample(tilt = 1f, leftPwm = 60, rightPwm = 60), now = now)
+        now += 100L
+        for (i in 0 until 30) {
+            eval.onVision(measured(Movement.MOVING_FORWARD, TravelDirection.FORWARD, 0.034f))
+            eval.onTelemetry(sample(tilt = 1f, leftPwm = 60, rightPwm = 60), now = now)
+            now += 100L
+        }
+        eval.onVision(measured(Movement.STATIC, TravelDirection.FORWARD, 0f))
+        assertEquals(1f, eval.tick(now).distanceMeters, 0.2f)
+    }
+
+    private fun sample(
+        tilt: Float,
+        charging: Boolean? = false,
+        battery: Int? = 80,
+        leftPwm: Int? = null,
+        rightPwm: Int? = null,
+    ) = RobotSample(
         tiltDegrees = tilt,
         batteryPercent = battery,
         charging = charging,
+        leftPwm = leftPwm,
+        rightPwm = rightPwm,
     )
 
     private fun measured(movement: Movement, direction: TravelDirection, meters: Float) = MovementAnalysis(

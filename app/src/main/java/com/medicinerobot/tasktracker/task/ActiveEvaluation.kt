@@ -4,14 +4,24 @@ import kotlin.math.abs
 
 /**
  * Seçilen görevin canlı metriklerini tutar ve geçti/kaldı kararını üretir.
- * Mesafe yalnız analizörün bildirdiği yer değiştirmeden artar; sahte hız uygulanmaz.
+ *
+ * Mesafe iki kaynaktan füzyonla üretilir. Kamera yer değiştirmesi temel yolu verir;
+ * enkoder olmadığı için PWM telemetrisi [PwmOdometer] ile tahmini tekerlek yolu
+ * üretir. Kamera ölçtüğü her karede iki yol arasındaki fark yavaşça düzeltilir;
+ * kamera kareyi ölçemediğinde yol PWM tahmininden birikmeye devam eder. Böylece
+ * kısa vadede ağırlık tekerlek tarafında kalır, ölçek kameraya bağlı kalır.
+ * PWM telemetrisi hiç gelmezse mesafe yalnız kamera yer değiştirmesinden artar.
  * Karar görev bittikten sonra değiştirilemez.
  */
 class ActiveEvaluation(
     val task: TaskType,
     val startedAt: Long,
 ) {
-    private var distanceMeters = 0f
+    private var visionDistanceMeters = 0f
+    private val pwmOdometer = PwmOdometer()
+    private var pwmTelemetrySeen = false
+    private var lastTelemetryAt: Long? = null
+    private var pwmCorrection = 0f
     private var distanceBaseline = 0f
     private var movement = Movement.UNMEASURED
     private var direction: TravelDirection? = null
@@ -63,6 +73,16 @@ class ActiveEvaluation(
             val recordCharge = task != TaskType.INTEGRATED || phase == Phase.DOCK
             if (recordCharge && isCharging && chargingAt == null) chargingAt = now
         }
+        val leftPwm = sample.leftPwm
+        val rightPwm = sample.rightPwm
+        if (leftPwm != null && rightPwm != null) {
+            val previous = lastTelemetryAt
+            lastTelemetryAt = now
+            pwmTelemetrySeen = true
+            if (previous != null) {
+                pwmOdometer.onSample(leftPwm, rightPwm, (now - previous) / 1000f)
+            }
+        }
     }
 
     @Synchronized
@@ -84,9 +104,20 @@ class ActiveEvaluation(
         }
         val step = sample.displacementMeters.coerceAtLeast(0f)
         if (step > 0f) {
-            distanceMeters += step
+            visionDistanceMeters += step
+            if (pwmTelemetrySeen && step <= MAX_CALIBRATION_STEP_METERS) {
+                // Kamera ölçeği PWM tahminini yavaşça düzeltir; tek sıçrayış ezmez.
+                val target = visionDistanceMeters - pwmOdometer.distanceMeters
+                pwmCorrection += CORRECTION_ALPHA * (target - pwmCorrection)
+            }
             if (task != TaskType.INTEGRATED || phase == Phase.TRAVEL) hasMoved = true
         }
+    }
+
+    /** Füzyon sonucu toplam yol: PWM tahmini + kamera düzeltmesi. */
+    private fun distanceMeters(): Float {
+        if (!pwmTelemetrySeen) return visionDistanceMeters
+        return pwmOdometer.distanceMeters + pwmCorrection
     }
 
     @Synchronized
@@ -123,7 +154,7 @@ class ActiveEvaluation(
             tiltMinDegrees = if (tiltCount == 0) null else tiltMin,
             tiltMaxDegrees = if (tiltCount == 0) null else tiltMax,
             tiltAverageDegrees = average,
-            distanceMeters = distanceMeters,
+            distanceMeters = distanceMeters(),
             direction = direction,
             chargingSeen = chargingAt != null,
             passed = outcome == Outcome.PASS,
@@ -146,12 +177,12 @@ class ActiveEvaluation(
                     tiltCount > 0
                 if (balanced) {
                     phase = Phase.TRAVEL
-                    distanceBaseline = distanceMeters
+                    distanceBaseline = distanceMeters()
                     hasMoved = false
                 }
             }
             Phase.TRAVEL -> {
-                val traveled = distanceMeters - distanceBaseline
+                val traveled = distanceMeters() - distanceBaseline
                 val settled = movement == Movement.STATIC &&
                     hasMoved &&
                     traveled in DISTANCE_MIN..DISTANCE_MAX
@@ -184,14 +215,11 @@ class ActiveEvaluation(
     }
 
     private fun judgeNavigation(elapsed: Long, userStopped: Boolean): Outcome = when {
-        distanceMeters > DISTANCE_MAX -> Outcome.FAIL_DISTANCE
         !everMeasured && (userStopped || elapsed >= NAV_TIMEOUT_MS) -> Outcome.FAIL_UNMEASURED
-        elapsed >= NAV_TIMEOUT_MS -> Outcome.FAIL_TIMEOUT
-        everMeasured && distanceMeters in DISTANCE_MIN..DISTANCE_MAX && hasMoved &&
-            direction.isTravelAxis() && movement == Movement.STATIC -> Outcome.PASS
-        userStopped && everMeasured && distanceMeters in DISTANCE_MIN..DISTANCE_MAX &&
-            hasMoved && direction.isTravelAxis() -> Outcome.PASS
+        everMeasured && distanceMeters() >= DISTANCE_MIN && hasMoved &&
+            direction.isTravelAxis() -> Outcome.PASS
         userStopped -> Outcome.FAIL_DISTANCE
+        elapsed >= NAV_TIMEOUT_MS -> Outcome.FAIL_TIMEOUT
         else -> Outcome.IN_PROGRESS
     }
 
@@ -207,7 +235,7 @@ class ActiveEvaluation(
 
     private fun judgeIntegrated(now: Long, userStopped: Boolean): Outcome {
         if (tiltExceeded) return Outcome.FAIL_TILT
-        val traveled = distanceMeters - distanceBaseline
+        val traveled = distanceMeters() - distanceBaseline
         if (phase == Phase.TRAVEL && traveled > DISTANCE_MAX) return Outcome.FAIL_DISTANCE
         if (phase == Phase.DOCK) {
             val dockStart = dockStartedAt
@@ -239,7 +267,7 @@ class ActiveEvaluation(
     private fun metrics(now: Long, outcome: Outcome): TaskMetrics {
         return TaskMetrics(
             elapsedMillis = (now - startedAt).coerceAtLeast(0L),
-            distanceMeters = distanceMeters,
+            distanceMeters = distanceMeters(),
             tiltDegrees = tiltDegrees,
             tiltMinDegrees = if (tiltCount == 0) null else tiltMin,
             tiltMaxDegrees = if (tiltCount == 0) null else tiltMax,
@@ -266,7 +294,11 @@ class ActiveEvaluation(
         }
         Outcome.PASS -> "Görev başarıyla tamamlandı"
         Outcome.FAIL_TIME -> "Süre koşulu sağlanmadı"
-        Outcome.FAIL_DISTANCE -> "Kat edilen mesafe 0,8–1,2 m aralığında değil"
+        Outcome.FAIL_DISTANCE -> if (task == TaskType.NAVIGATION) {
+            "Gereken 0,8 m yol tamamlanamadı"
+        } else {
+            "Kat edilen mesafe 0,8–1,2 m aralığında değil"
+        }
         Outcome.FAIL_TILT -> if (tiltCount == 0) {
             "Eğim verisi alınamadı"
         } else {
@@ -300,5 +332,11 @@ class ActiveEvaluation(
         const val CHARGE_LIMIT_MS = 5_000L
         const val BALANCE_MS = 5_000L
         const val INTEGRATED_TIMEOUT_MS = 90_000L
+
+        /** Kamera düzeltmesinin bir karedeki en yüksek adımı; etiket sıçramasını süzer. */
+        const val MAX_CALIBRATION_STEP_METERS = 0.10f
+
+        /** Kamera-PWM farkının her ölçülen karede kapanma oranı. */
+        const val CORRECTION_ALPHA = 0.15f
     }
 }

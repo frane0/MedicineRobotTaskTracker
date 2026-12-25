@@ -65,6 +65,8 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
                     tiltDegrees = status.angleRoll.toFloat(),
                     batteryPercent = status.batteryPercent,
                     charging = status.charging,
+                    leftPwm = status.leftPwm,
+                    rightPwm = status.rightPwm,
                 ),
                 System.currentTimeMillis(),
             )

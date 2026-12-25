@@ -340,7 +340,7 @@ private fun TaskType.title(): String = when (this) {
 
 private fun TaskType.summary(): String = when (this) {
     TaskType.STATIC_BALANCE -> "30 saniye boyunca dengede kalmak. Eğim ±10° içinde kalmalıdır."
-    TaskType.NAVIGATION -> "Doğru yönde 0,8–1,2 m yol. Mesafe kamera ölçene kadar geçemez."
+    TaskType.NAVIGATION -> "Doğru yönde 0,8 m'yi aşan yol. Mesafe kamera ölçene kadar geçemez."
     TaskType.CHARGING -> "Şarjın başlangıçtan itibaren 5 saniye içinde görülmesi."
     TaskType.INTEGRATED -> "5 saniye denge, 0,8–1,2 m taşıma, ardından 5 saniye içinde şarj."
 }

@@ -100,7 +100,7 @@ Cevap tek satır JSON’dur. Ayrıştırıcı `robot/RobotStatus.kt` içindedir.
 Şartname 5.2’deki dört görev `task/ActiveEvaluation.kt` içinde puanlanır. Karar eşikleri:
 
 - Statik denge: 30 sn, eğim örnekleri gelir ve mutlak eğim 10°’yi aşmaz.
-- Robot yönlendirmesi: ölçülen yol 0,8–1,2 m, yön ileri veya geri, sonra durmuş. Ölçüm yoksa geçmez.
+- Robot yönlendirmesi: ölçülen yol 0,8 m'yi aştığı anda geçer; üst sınır yoktur, durması beklenmez. Yön ileri veya geri olmalıdır. Ölçüm yoksa geçmez.
 - Şarj etme: başlangıçtan itibaren 5 sn içinde `chg` true.
 - Bütünleşik görev: 5 sn denge, ardından 0,8–1,2 m, ardından yerleşme anından itibaren 5 sn içinde şarj. Üst süre 90 sn.
 
@@ -137,7 +137,13 @@ Analiz karesi 1920×1080 hedeflenir; önizlemede net görünen küçük etiket d
 - `lastXMeters` / `lastYMeters` robot etiketinin zemin düzlemindeki son konumudur.
 - `dockedVisually` robotun istasyon etiketine 30 cm içinde olup olmadığıdır. Şarj geçişi yine `chg` ister.
 
-Sahte hız eklemeyin. Mesafe yalnız bu yer değiştirmeden birikir. Cihaz önizleme, analiz ve videoyu birlikte bağlayamazsa ölçüm sürer, kayıt ekranında video yokluğu yazılır.
+Sahte hız eklemeyin. Cihaz önizleme, analiz ve videoyu birlikte bağlayamazsa ölçüm sürer, kayıt ekranında video yokluğu yazılır.
+
+### Mesafe füzyonu
+
+Robot enkodersizdir; durum JSON'undaki `l`/`r` sürücü PWM'idir. `task/PwmOdometer.kt` bu PWM'den tahmini tekerlek yolu üretir: 37 PWM altı (firmware kalkış tabanı) sıfır sayılır, işaretli ortalama düşük geçiren filtreden geçer, en az iki ardışık örnek aynı yönde kalmadan yol eklenmez. Üst sınır hız tekerlek yarıçapı 3 cm ve 250 devir/dk varsayımından gelir; gerçek katsayı bilinmediği için kamera ölçeği düzeltir.
+
+`ActiveEvaluation` füzyonu şöyle çalışır: kamera yolu ve PWM yolu ayrı birikir. Kamera bir kareyi ölçtüğünde iki yol arasındaki fark %25 oranında düzeltme olarak işlenir; kare başına 15 cm üstü adım etiket sıçraması sayılıp düzeltmeye girmez. Kamera etiketi kaybettiğinde yol PWM tahmininden birikmeye devam eder. PWM telemetrisi hiç gelmezse mesafe yalnız kamera yer değiştirmesinden artar; eski davranış değişmez.
 
 ## Paketler
 

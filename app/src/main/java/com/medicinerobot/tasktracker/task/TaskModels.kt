@@ -43,6 +43,10 @@ data class RobotSample(
     val tiltDegrees: Float?,
     val batteryPercent: Int?,
     val charging: Boolean?,
+    /** Durum JSON'undaki `l`; enkoder yokken tekerlek yolu tahmini için kullanılır. */
+    val leftPwm: Int? = null,
+    /** Durum JSON'undaki `r`; enkoder yokken tekerlek yolu tahmini için kullanılır. */
+    val rightPwm: Int? = null,
 )
 
 /**
